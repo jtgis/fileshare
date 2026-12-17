@@ -61,7 +61,7 @@ fileShareSite/users/bob/...          generate_site.py → docs/index.html       
 - A full-screen viewer for images, video, audio, PDFs and Google Docs, Sheets and Slides. It has previous/next buttons, arrow keys and swipe; Esc closes it.
 - Download buttons. Google Docs, Sheets, Slides and Drawings download as PDF.
 - Every folder and file has its own link (for example `…/#/Photos/Summer?file=…`), and the browser's Back button works.
-- Light and dark mode follow your device setting. The layout works on phones.
+- The layout works on phones.
 
 ---
 
