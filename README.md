@@ -59,7 +59,12 @@ fileShareSite/users/bob/...          generate_site.py → docs/index.html       
 
 - Grid or list view (your choice is remembered), breadcrumbs, and search across all your files (press `/` to jump to the search box).
 - A full-screen viewer for images, video, audio, PDFs and Google Docs, Sheets and Slides. It has previous/next buttons, arrow keys and swipe; Esc closes it.
-- Download buttons. Google Docs, Sheets, Slides and Drawings download as PDF.
+- Downloads:
+  - Every file card or row has a download button.
+  - A folder's download button gets everything inside it, subfolders included.
+  - **Download all** in the toolbar gets everything in the current folder and its subfolders. While you're searching, it gets the search results instead.
+  - Several files at once come as one **ZIP that keeps the folder structure**, once the optional API key below is set up. Without it, the files download one after another, and the browser may ask you to allow multiple downloads.
+  - Google Docs, Sheets, Slides and Drawings download as PDFs.
 - Every folder and file has its own link (for example `…/#/Photos/Summer?file=…`), and the browser's Back button works.
 - The layout works on phones.
 
@@ -78,6 +83,19 @@ fileShareSite/users/bob/...          generate_site.py → docs/index.html       
    | `GDRIVE_ROOT_FOLDER_ID` | The ID from the `fileShareSite` folder URL |
 
 5. **GitHub Pages** (Settings → Pages): Deploy from a branch → `main` / `/docs`. The custom domain is in `docs/CNAME`.
+
+### Optional: ZIP downloads
+
+Multi-file downloads come as one ZIP when the site has a Google API key. Without the key they still work, but one file at a time. To set it up:
+
+1. Open the [Google Cloud Console](https://console.cloud.google.com/), in the same project as the service account. Go to **APIs & Services → Credentials → Create credentials → API key**.
+2. Edit the key so it can't be used anywhere else:
+   - **Application restrictions:** choose Websites, then add `fileshare.jtgis.ca/*`.
+   - **API restrictions:** choose Restrict key, then select **Google Drive API**.
+3. In GitHub, go to **Settings → Secrets and variables → Actions → Variables** and add a **variable** (not a secret) named `DRIVE_API_KEY` with the key as its value.
+4. Run the workflow (Actions → Run workflow).
+
+The key ends up in the page source, which is normal for browser keys. The restrictions above mean it only works from your site, and only for reading files that are already shared.
 
 ---
 
@@ -104,7 +122,9 @@ python3 -m http.server -d docs 8000                         # open http://localh
 | "No 'users' folder inside root folder" | `GDRIVE_ROOT_FOLDER_ID` must be the ID of `fileShareSite`, not of `users`. |
 | `WARNING: could not share …` in the log | The service account needs **Editor** access on `fileShareSite`. |
 | Previews or thumbnails are blank | The file isn't link-shared yet (see the line above). Very new uploads can take a few minutes for Drive to make thumbnails. |
-| Large video won't download directly | Google shows a "can't scan for viruses" page for files over about 100 MB. Click "Download anyway". |
+| Only some files downloaded with "Download all" | Without the API key, files download one at a time. Allow multiple downloads when the browser asks. |
+| ZIP fails, or falls back to one-by-one | Check that the API key allows `fileshare.jtgis.ca/*` and the Google Drive API, then re-run the workflow. |
+| A ZIP over 3.5 GB | That's too big for the ZIP format the site uses, so those downloads go one file at a time instead. |
 
 ---
 

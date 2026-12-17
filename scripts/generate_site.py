@@ -9,11 +9,12 @@ only fills in the user data.
 """
 import base64
 import json
+import os
 import sys
 from pathlib import Path
 
 TEMPLATE = Path(__file__).with_name('template.html')
-FILE_FIELDS = ('id', 'name', 'size', 'category', 'folder')
+FILE_FIELDS = {'id': '', 'name': '', 'size': '', 'bytes': 0, 'category': 'other', 'folder': ''}
 
 
 def load_json(path, label):
@@ -50,7 +51,7 @@ def build(users_data, users_config):
         if not pw_hash:
             print(f"Warning: user '{user}' has no password_hash; skipped", file=sys.stderr)
             continue
-        files = [{k: f.get(k, '') for k in FILE_FIELDS} for f in drive.get(user) or []]
+        files = [{k: f.get(k) or d for k, d in FILE_FIELDS.items()} for f in drive.get(user) or []]
         files.sort(key=lambda f: (f['folder'].lower(), f['name'].lower()))
         hashes[user] = pw_hash
         names[user] = cfg.get('display_name') or user.capitalize()
@@ -63,10 +64,15 @@ def build(users_data, users_config):
         print(f"Warning: Drive folder 'users/{user}' has no matching user in users.json "
               f"(run: python scripts/add_user.py {user} <password>)", file=sys.stderr)
 
+    # Optional Google API key (browser key, restricted to the site's domain).
+    # When set, multi-file downloads are bundled into a ZIP.
+    api_key = os.environ.get('DRIVE_API_KEY', '').strip()
+
     html = TEMPLATE.read_text(encoding='utf-8')
     for placeholder, value in (('__USER_HASHES__', hashes),
                                ('__USER_NAMES__', names),
-                               ('__USER_FILES__', encoded)):
+                               ('__USER_FILES__', encoded),
+                               ('__DRIVE_API_KEY__', api_key)):
         html = html.replace(placeholder, to_js(value), 1)
     return html
 

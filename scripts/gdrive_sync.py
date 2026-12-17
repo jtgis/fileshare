@@ -138,6 +138,7 @@ def collect_files(service, folder_id, folder_path=''):
             'id': item['id'],
             'name': item['name'],
             'size': format_bytes(item.get('size')),
+            'bytes': int(item.get('size') or 0),
             'category': get_category(item['name'], mime),
             'folder': folder_path,
         })
