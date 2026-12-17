@@ -41,6 +41,8 @@ jobs:
         run: python scripts/gdrive_sync.py > data/gdrive_files.json
 
       - name: Generate static site
+        env:
+          DRIVE_API_KEY: ${{ vars.DRIVE_API_KEY }}   # optional, enables ZIP downloads
         run: python scripts/generate_site.py data/gdrive_files.json data/users.json docs/
 
       - name: Commit and push changes
