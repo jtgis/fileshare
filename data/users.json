@@ -1,18 +1,30 @@
 {
-  "testuser": {
-    "password_hash": "b55c8792d1ce458e279308835f8a97b580263503e76e1998e279703e35ad0c2e",
-    "display_name": "Testuser"
-  },
   "seliger": {
-    "password_hash": "e6a97ab3a50a32a588983047c4d19d9841e54266dc88deff7e8985608ad1ef2d",
-    "display_name": "Seliger"
+    "display_name": "Seliger",
+    "iterations": 600000,
+    "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEqjdXf0Wwh3A/8Z2JCr1vk/XHKT8lnS8Y7GK+arlDXCMmecFD1FMfxbH3qpAZvNAKspVEhmW4VFxel56Wpi/dSQ==",
+    "salt": "dri0Qp2MWrL2W7PZBQlojw==",
+    "wrapped_private_key": "zs0acbc4SPGR+P8yD9o6MEaVCyJBZLFfLDThLlcIiNm8hJAXyQIGzsStKVQhL1eQ5zqeafluu8CgnDx0V+LSm4pYdThwgX2l6Mxe3UtSg3htEX7PD6LhmyHOj9xzNvCI6Rh3VxSUQ9MPros4DfgOCA2m0grX6oMYF2Sor+No9/8sRbcQW6nxumY9KVHGdgykdczNTmvZ4gEK9fEMEi8TtRO8IHVWTQ=="
   },
-  "wells": {
-    "password_hash": "112dc0410f02e56a597d60458a0d9714c43a0784d843a87440a20e0993527d07",
-    "display_name": "Wells"
+  "testuser": {
+    "display_name": "Testuser",
+    "iterations": 600000,
+    "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEfdI35OinwyfiYmzzSj/Qkd1TkDtY0lRIha1BFsx3QJ+AQK3boV6zKa66jm9Q236VkzT909MgsDH0LtEa4LX6MA==",
+    "salt": "eS26sQJD0PB4Cq/JThUsMA==",
+    "wrapped_private_key": "WgKrmZhkOYWNfNXIi5YwdRJiaCyRFCUEtQMf7uiYK7pYJ8Nw/1+bYErIoSYXtIBe9jhDziGIWtZLmLjX8viFNcifQ3BrS0wQR8eJehbGOpm2CgtFeklqWpfRqRHi++d5X8EQxEGa6zgXOHakOq6v9P9b213D6wKoF3Pbvrnanx3nu9Yk4etSTiIOP0AFvEVqBa6Vv/hIPiOP1DswlWjZT8kqqUityA=="
   },
   "weed": {
-    "password_hash": "112dc0410f02e56a597d60458a0d9714c43a0784d843a87440a20e0993527d07",
-    "display_name": "Weed"
+    "display_name": "Weed",
+    "iterations": 600000,
+    "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAERr5hePCwh/Ttts5I8empKkovlIo7jLUpK4qiDAXa5EVlM4PKAVxr4aK6MTo2V7tKIiELGBp9bIhxoyaeaMQDCA==",
+    "salt": "jLm/nAoUx+35gmI8GLh6EQ==",
+    "wrapped_private_key": "/NB075MlSS8Ve9wNCxMnPFW6ba1TJbezhffkMvqBd+aZNppkcTr/BtrjdylVR0aikOjXsF4U/LH+fwkF59/3GNq35xeYkr3seqqg9idP/rJHhmapKjUVByzaJZDXwNY2y8/lPZn4I7AlMFZEuS8G9KEmw3rMLDjQZF09ylK+YDWK3Qy8o1lIhgIZ/GIEEOAmaeQAnp2VOauJ41DeLA5KFZixPNhr7g=="
+  },
+  "wells": {
+    "display_name": "Wells",
+    "iterations": 600000,
+    "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEmJX5o4JtoNqBxbtuajDBF27lJLPT0XFlRJz91G0j2GZtSWDqfVsiPDbWLHvQiYWtmo5c0Kr5hYhKr277/r6jmw==",
+    "salt": "royrKmVdq3snrHdxtCvCLQ==",
+    "wrapped_private_key": "j5rU5Vtz8sp4IsNXeM3LLrsaYTDaHYL5UziMdpcBwBiXgYJOfBmko+9L9gpoVSy5YpNCTifK7jYQrIVdrBsqcTE4+ejy1ZijhdiffXszin5eXvE/NvR3mjL+nabqnLSVIHwXdZ/VH7uUC6nUPAQF5onI0KIe3PxwMVCEAexY2mpAQAnwCDIpXewgEP5W+366zZMuGtAmR+bZ5upveUxAMTdqa4NqHQ=="
   }
 }
