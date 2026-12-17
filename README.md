@@ -1,6 +1,6 @@
 # file share
 
-A file-sharing site hosted free on **GitHub Pages**, with the files stored in **Google Drive**. A GitHub Action reads each user's Drive folder, builds one static page with a login, and publishes it at [fileshare.jtgis.ca](https://fileshare.jtgis.ca).
+A file-sharing site hosted free on **GitHub Pages**, with the files stored in **Google Drive**. A GitHub Action reads each user's Drive folder, builds one static page with a login, and publishes it on GitHub Pages.
 
 > **Note:** the login is a convenience gate, not real security. Anyone who reads the page source can see every user's file list, and the files are shared as "anyone with the link".
 
@@ -47,7 +47,7 @@ Always commit and push `data/users.json` afterwards.
 ```
 Google Drive                         GitHub Actions (nightly / on push / manual)         GitHub Pages
 fileShareSite/users/alice/...   ──►  gdrive_sync.py   → data/gdrive_files.json    ──►   docs/index.html
-fileShareSite/users/bob/...          generate_site.py → docs/index.html                  fileshare.jtgis.ca
+fileShareSite/users/bob/...          generate_site.py → docs/index.html                  (your domain)
                                      (+ data/users.json, scripts/template.html)
 ```
 
@@ -90,7 +90,7 @@ Multi-file downloads come as one ZIP when the site has a Google API key. Without
 
 1. Open the [Google Cloud Console](https://console.cloud.google.com/), in the same project as the service account. Go to **APIs & Services → Credentials → Create credentials → API key**.
 2. Edit the key so it can't be used anywhere else:
-   - **Application restrictions:** choose Websites, then add `fileshare.jtgis.ca/*`.
+   - **Application restrictions:** choose Websites, then add `your-domain/*` (the address your site is served at).
    - **API restrictions:** choose Restrict key, then select **Google Drive API**.
 3. In GitHub, go to **Settings → Secrets and variables → Actions → Variables** and add a **variable** (not a secret) named `DRIVE_API_KEY` with the key as its value.
 4. Run the workflow (Actions → Run workflow).
@@ -123,7 +123,7 @@ python3 -m http.server -d docs 8000                         # open http://localh
 | `WARNING: could not share …` in the log | The service account needs **Editor** access on `fileShareSite`. |
 | Previews or thumbnails are blank | The file isn't link-shared yet (see the line above). Very new uploads can take a few minutes for Drive to make thumbnails. |
 | Only some files downloaded with "Download all" | Without the API key, files download one at a time. Allow multiple downloads when the browser asks. |
-| ZIP fails, or falls back to one-by-one | Check that the API key allows `fileshare.jtgis.ca/*` and the Google Drive API, then re-run the workflow. |
+| ZIP fails, or falls back to one-by-one | Check that the API key allows your site's domain and the Google Drive API, then re-run the workflow. |
 | A ZIP over 3.5 GB | That's too big for the ZIP format the site uses, so those downloads go one file at a time instead. |
 
 ---
