@@ -312,9 +312,9 @@ body.no-scroll { overflow: hidden; }
   'use strict';
 
   /* Data injected by scripts/generate_site.py */
-  var USER_HASHES = __USER_HASHES__;
-  var USER_NAMES = __USER_NAMES__;
-  var USER_FILES_ENC = __USER_FILES__;
+  // Per-user file lists, each encrypted so only that user's password opens it
+  // (see scripts/vault.py). Keyed by a hash of the username.
+  var USERS = __USERS__;
   var DRIVE_API_KEY = __DRIVE_API_KEY__;  // optional; enables "download as ZIP"
   var ZIP_LIMIT = 3.5e9;                  // plain ZIP format tops out at 4 GB
 
@@ -378,14 +378,34 @@ body.no-scroll { overflow: hidden; }
     return parts.join(' · ');
   }
 
-  async function sha256(text) {
-    var buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  /* ---------- decryption (mirror of scripts/vault.py) ---------- */
+  var subtle = window.crypto && crypto.subtle;
+  var utf8 = new TextEncoder();
+  function unb64(s) { return Uint8Array.from(atob(s), function (c) { return c.charCodeAt(0); }); }
+  async function sha256hex(text) {
+    var buf = await subtle.digest('SHA-256', utf8.encode(text));
     return Array.from(new Uint8Array(buf)).map(function (b) { return b.toString(16).padStart(2, '0'); }).join('');
   }
-  function decode(b64, key) {
-    var raw = atob(b64), out = '';
-    for (var i = 0; i < raw.length; i++) out += String.fromCharCode(raw.charCodeAt(i) ^ key.charCodeAt(i % key.length));
-    return JSON.parse(out);
+  function userId(user) { return sha256hex('fileshare|' + user); }
+  function aesOpen(key, blob) {
+    return subtle.decrypt({ name: 'AES-GCM', iv: blob.slice(0, 12) }, key, blob.slice(12));
+  }
+  // Resolves to { name, files }; rejects on a wrong username or password.
+  async function unlock(user, password) {
+    var u = USERS[await userId(user)];
+    if (!u) throw new Error('unknown user');
+    var base = await subtle.importKey('raw', utf8.encode(await sha256hex(password)), 'PBKDF2', false, ['deriveKey']);
+    var kek = await subtle.deriveKey({ name: 'PBKDF2', salt: unb64(u.s), iterations: u.n, hash: 'SHA-256' },
+                                     base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+    var pkcs8 = await aesOpen(kek, unb64(u.w));  // fails here on a wrong password
+    var curve = { name: 'ECDH', namedCurve: 'P-256' };
+    var priv = await subtle.importKey('pkcs8', pkcs8, curve, false, ['deriveBits']);
+    var eph = await subtle.importKey('raw', unb64(u.e), curve, false, []);
+    var shared = await subtle.deriveBits({ name: 'ECDH', public: eph }, priv, 256);
+    var hk = await subtle.importKey('raw', shared, 'HKDF', false, ['deriveKey']);
+    var key = await subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: utf8.encode('fileshare-v2') },
+                                     hk, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+    return JSON.parse(new TextDecoder().decode(await aesOpen(key, unb64(u.c))));
   }
 
   /* ---------- state ---------- */
@@ -401,12 +421,12 @@ body.no-scroll { overflow: hidden; }
   };
 
   /* ---------- auth ---------- */
-  function startSession(user, files) {
+  function startSession(user, name, files) {
     state.user = user;
+    state.userName = name;
     state.files = files;
     $('loginView').hidden = true;
     $('appView').hidden = false;
-    var name = USER_NAMES[user] || user;
     $('userName').textContent = name;
     $('avatar').textContent = name.charAt(0).toUpperCase();
     route();
@@ -417,27 +437,31 @@ body.no-scroll { overflow: hidden; }
     var user = $('username').value.trim().toLowerCase();
     var pass = $('password').value;
     var err = $('loginError');
+    var btn = this.querySelector('button[type="submit"]');
     err.textContent = '';
-    var hash = await sha256(pass);
-    if (!USER_HASHES[user] || USER_HASHES[user] !== hash) {
+    if (!subtle) { err.textContent = 'This browser can’t open the site securely. Use https:// and a current browser.'; return; }
+    btn.disabled = true;
+    btn.textContent = 'Signing in…';
+    var data;
+    try {
+      data = await unlock(user, pass);
+    } catch (ex) {
       err.textContent = 'Incorrect username or password.';
       $('password').select();
       return;
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Sign in';
     }
-    var files = [];
-    try { if (USER_FILES_ENC[user]) files = decode(USER_FILES_ENC[user], hash); }
-    catch (ex) { err.textContent = 'Could not load your files.'; return; }
     try {
-      sessionStorage.setItem('fs-user', user);
-      sessionStorage.setItem('fs-files', JSON.stringify(files));
+      sessionStorage.setItem('fs-session', JSON.stringify({ user: user, name: data.name, files: data.files }));
     } catch (ex) { /* storage full or disabled: session just won't persist */ }
     $('password').value = '';
-    startSession(user, files);
+    startSession(user, data.name, data.files || []);
   });
 
   $('logoutBtn').addEventListener('click', function () {
-    sessionStorage.removeItem('fs-user');
-    sessionStorage.removeItem('fs-files');
+    sessionStorage.removeItem('fs-session');
     state.user = null;
     state.files = [];
     closeViewer(true);
@@ -636,7 +660,7 @@ body.no-scroll { overflow: hidden; }
   $('dlAllBtn').addEventListener('click', function () {
     if (state.query) downloadMany(search(state.query), '', 'Search results');
     else downloadMany(filesUnder(state.folder), state.folder,
-                      state.folder ? state.folder.split('/').pop() : (USER_NAMES[state.user] || state.user) + ' files');
+                      state.folder ? state.folder.split('/').pop() : state.userName + ' files');
   });
 
   function toast(title, sub, fraction) {
@@ -885,11 +909,13 @@ body.no-scroll { overflow: hidden; }
   }, { passive: true });
 
   /* ---------- boot ---------- */
-  var savedUser = sessionStorage.getItem('fs-user');
-  var savedFiles = null;
-  try { savedFiles = JSON.parse(sessionStorage.getItem('fs-files')); } catch (e) {}
-  if (savedUser && USER_HASHES[savedUser] && Array.isArray(savedFiles)) {
-    startSession(savedUser, savedFiles);
+  // Old (pre-encryption) session keys are no longer used
+  sessionStorage.removeItem('fs-user');
+  sessionStorage.removeItem('fs-files');
+  var saved = null;
+  try { saved = JSON.parse(sessionStorage.getItem('fs-session')); } catch (e) {}
+  if (saved && saved.user && Array.isArray(saved.files)) {
+    startSession(saved.user, saved.name || saved.user, saved.files);
   } else {
     $('loginView').hidden = false;
     $('username').focus();

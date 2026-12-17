@@ -2,7 +2,10 @@
 
 A file-sharing site hosted free on **GitHub Pages**, with the files stored in **Google Drive**. A GitHub Action reads each user's Drive folder, builds one static page with a login, and publishes it on GitHub Pages.
 
-> **Note:** the login is a convenience gate, not real security. Anyone who reads the page source can see every user's file list, and the files are shared as "anyone with the link".
+> **How private is it?**
+> - Each user's file list is encrypted so that only their password opens it. The page source doesn't show usernames or file names.
+> - The files themselves are shared in Drive as "anyone with the link". Someone who gets a file's link (for example, because a user forwards it) can open that file without signing in.
+> - Accounts that existed before encryption was added still have their old password hashes in the git history, so a determined person could recover those passwords. Accounts created since then don't have this problem.
 
 ---
 
@@ -17,9 +20,10 @@ A file-sharing site hosted free on **GitHub Pages**, with the files stored in **
 ### Add a new user
 
 1. In Google Drive, create the folder **`fileShareSite/users/<username>/`** (lowercase works best) and put their files in it.
-2. On your computer, in this repo, run the command below. It needs only Python and nothing to install. It asks for the password, or you can put it after the name.
+2. On your computer, in this repo, run the command below. The first time, install the requirements with `pip install -r requirements.txt`. The script asks you to type the password twice, or adds `--generate` to create a strong one and print it.
    ```bash
    python3 scripts/add_user.py <username>
+   # random password:        python3 scripts/add_user.py alice --generate
    # optional display name:  python3 scripts/add_user.py alice --name "Alice Smith"
    ```
 3. Commit and push. The site rebuilds automatically within a minute or two.
@@ -33,7 +37,7 @@ The username must match the Drive folder name (case doesn't matter). If they don
 ### Other user tasks
 
 ```bash
-python3 scripts/add_user.py alice newpassword   # change a password (same command as adding)
+python3 scripts/add_user.py alice               # change a password (same command as adding)
 python3 scripts/add_user.py --remove alice      # remove a user (then delete their Drive folder if you like)
 python3 scripts/add_user.py --list              # see who exists
 ```
@@ -53,6 +57,7 @@ fileShareSite/users/bob/...          generate_site.py → docs/index.html       
 
 - **`scripts/gdrive_sync.py`** lists every file under `users/<name>/`, including subfolders. Any file that isn't already link-shared gets shared as "anyone with the link can view", so it can be previewed and downloaded.
 - **`scripts/generate_site.py`** combines that listing with `data/users.json` and writes `docs/index.html`, using `scripts/template.html` as the page.
+- **`scripts/vault.py`** encrypts each user's file list, so the page only opens it for the right password. Each user has a key pair, with the private key locked by their password and stored in `users.json`. The build encrypts each list with the matching public key, so it needs no passwords or secrets.
 - **`scripts/template.html`** is the whole front end: the login, grid and list views, search, folders and the viewer. **Edit this file to change how the site looks.** Edits made directly to `docs/index.html` are overwritten on the next sync.
 
 ### Site features
@@ -134,10 +139,11 @@ python3 -m http.server -d docs 8000                         # open http://localh
 ├── .github/workflows/generate-site.yml   # nightly / on-push / manual build
 ├── scripts/
 │   ├── add_user.py        # add / update / remove / list users
+│   ├── vault.py           # encryption of each user's file list
 │   ├── gdrive_sync.py     # Drive → JSON listing
 │   ├── generate_site.py   # JSON + users → docs/index.html
 │   └── template.html      # the site's HTML/CSS/JS
-├── data/users.json        # usernames, password hashes, display names
+├── data/users.json        # usernames, display names, encrypted keys (no passwords)
 ├── docs/                  # published site (index.html is generated)
 └── requirements.txt
 ```
