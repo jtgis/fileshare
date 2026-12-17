@@ -1,111 +1,29 @@
 #!/usr/bin/env python3
 """
-Sync files from Google Drive and fetch metadata.
-Requires GOOGLE_DRIVE_CREDENTIALS env var with service account JSON.
+List every user's files in Google Drive and print them as JSON on stdout.
+
+Drive layout:  <root folder>/users/<username>/...  (subfolders allowed)
+
+Env vars:
+  GOOGLE_DRIVE_CREDENTIALS  service account JSON key (contents, not a path)
+  GDRIVE_ROOT_FOLDER_ID     ID of the root folder (the one containing "users")
+
+Files that are not already link-shared are made "anyone with the link can
+view" so the site can preview and download them. This needs the service
+account to be an Editor on the folder.
 """
 import json
 import os
 import sys
+
 from google.oauth2.service_account import Credentials
 from googleapiclient.discovery import build
 
-def get_gdrive_client():
-    """
-    Initialize Google Drive API client.
-    Expects GOOGLE_DRIVE_CREDENTIALS env var with service account JSON.
-    """
-    if "GOOGLE_DRIVE_CREDENTIALS" not in os.environ:
-        raise ValueError("GOOGLE_DRIVE_CREDENTIALS environment variable not set")
-    
-    try:
-        creds_json = json.loads(os.environ["GOOGLE_DRIVE_CREDENTIALS"])
-    except json.JSONDecodeError as e:
-        print(f"Error: Invalid JSON in GOOGLE_DRIVE_CREDENTIALS: {e}", file=sys.stderr)
-        raise
-    
-    try:
-        credentials = Credentials.from_service_account_info(
-            creds_json,
-            scopes=['https://www.googleapis.com/auth/drive.readonly']
-        )
-    except Exception as e:
-        print(f"Error: Failed to create credentials: {e}", file=sys.stderr)
-        raise
-    
-    try:
-        service = build('drive', 'v3', credentials=credentials)
-        print("✓ Google Drive API client initialized", file=sys.stderr)
-        return service
-    except Exception as e:
-        print(f"Error: Failed to build Drive service: {e}", file=sys.stderr)
-        raise
+FOLDER_MIME = 'application/vnd.google-apps.folder'
+PUBLIC_PERMISSION_IDS = {'anyoneWithLink', 'anyone'}
+LIST_FIELDS = 'nextPageToken, files(id, name, mimeType, size, permissionIds)'
 
-def find_folder_by_name(service, parent_id, folder_name):
-    """Find a folder by name in Google Drive."""
-    try:
-        query = f"name='{folder_name}' and mimeType='application/vnd.google-apps.folder' and '{parent_id}' in parents and trashed=false"
-        results = service.files().list(
-            q=query,
-            spaces='drive',
-            fields='files(id, name)',
-            pageSize=1
-        ).execute()
-        
-        files = results.get('files', [])
-        if files:
-            print(f"✓ Found folder '{folder_name}'", file=sys.stderr)
-            return files[0]['id']
-        return None
-    except Exception as e:
-        print(f"Error searching for folder '{folder_name}': {e}", file=sys.stderr)
-        raise
-
-def list_files_in_folder(service, folder_id):
-    """List all files in a Google Drive folder (non-recursive)."""
-    try:
-        query = f"'{folder_id}' in parents and trashed=false"
-        results = service.files().list(
-            q=query,
-            spaces='drive',
-            fields='files(id, name, mimeType, size, webViewLink)',
-            pageSize=1000
-        ).execute()
-        
-        return results.get('files', [])
-    except Exception as e:
-        print(f"Error listing files in folder {folder_id}: {e}", file=sys.stderr)
-        raise
-
-def get_shareable_link(service, file_id, category='other'):
-    """Get a shareable link for a file."""
-    try:
-        # Make the file publicly accessible
-        try:
-            service.permissions().create(
-                fileId=file_id,
-                body={'role': 'reader', 'type': 'anyone'},
-                fields='id'
-            ).execute()
-            print(f"✓ Made file {file_id} public", file=sys.stderr)
-        except Exception as e:
-            print(f"Note: Could not set permissions for {file_id}: {e}", file=sys.stderr)
-        
-        # Return links that work without Google login
-        if category == 'image':
-            # Direct image link via lh3
-            return f"https://lh3.googleusercontent.com/d/{file_id}"
-        elif category in ['video', 'audio', 'pdf']:
-            # Embeddable preview link
-            return f"https://drive.google.com/file/d/{file_id}/preview"
-        else:
-            # Direct download for other files
-            return f"https://drive.google.com/uc?export=download&id={file_id}"
-            
-    except Exception as e:
-        print(f"Error getting shareable link for {file_id}: {e}", file=sys.stderr)
-        return f"https://drive.google.com/file/d/{file_id}/view"
-
-# Google Workspace MIME type mappings
+# Google Workspace files: no binary size, previewed/exported differently
 GOOGLE_NATIVE_TYPES = {
     'application/vnd.google-apps.document': 'gdoc',
     'application/vnd.google-apps.spreadsheet': 'gsheet',
@@ -114,132 +32,145 @@ GOOGLE_NATIVE_TYPES = {
     'application/vnd.google-apps.drawing': 'gdrawing',
 }
 
-def get_file_category(ext, mime_type=''):
-    """Categorize file by extension or MIME type."""
-    # Check Google native types first
+EXTENSION_CATEGORIES = {
+    'video': {'mp4', 'webm', 'm4v', 'avi', 'mov', 'mkv', 'wmv', '3gp'},
+    'audio': {'mp3', 'wav', 'ogg', 'oga', 'flac', 'm4a', 'aac', 'wma', 'opus'},
+    'image': {'jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg', 'heic', 'heif', 'tif', 'tiff'},
+    'pdf': {'pdf'},
+}
+
+
+def log(msg):
+    print(msg, file=sys.stderr)
+
+
+def get_drive_service():
+    raw = os.environ.get('GOOGLE_DRIVE_CREDENTIALS')
+    if not raw:
+        raise ValueError('GOOGLE_DRIVE_CREDENTIALS environment variable not set')
+    creds = Credentials.from_service_account_info(
+        json.loads(raw),
+        # Full drive scope: needed to share files by link (read-only can't).
+        scopes=['https://www.googleapis.com/auth/drive'],
+    )
+    return build('drive', 'v3', credentials=creds, cache_discovery=False)
+
+
+def list_children(service, folder_id):
+    """All non-trashed items directly inside a folder (handles paging)."""
+    items, page_token = [], None
+    while True:
+        resp = service.files().list(
+            q=f"'{folder_id}' in parents and trashed=false",
+            fields=LIST_FIELDS,
+            pageSize=1000,
+            pageToken=page_token,
+            supportsAllDrives=True,
+            includeItemsFromAllDrives=True,
+        ).execute()
+        items.extend(resp.get('files', []))
+        page_token = resp.get('nextPageToken')
+        if not page_token:
+            return items
+
+
+def find_child_folder(service, parent_id, name):
+    for item in list_children(service, parent_id):
+        if item['mimeType'] == FOLDER_MIME and item['name'] == name:
+            return item['id']
+    return None
+
+
+def get_category(name, mime_type):
     if mime_type in GOOGLE_NATIVE_TYPES:
         return GOOGLE_NATIVE_TYPES[mime_type]
-    
-    video_exts = {'mp4', 'webm', 'ogg', 'm4v', 'avi', 'mov', 'mkv'}
-    audio_exts = {'mp3', 'wav', 'ogg', 'flac', 'm4a', 'aac', 'wma'}
-    image_exts = {'jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg'}
-    pdf_exts = {'pdf'}
-    
-    ext = ext.lower()
-    if ext in video_exts:
-        return 'video'
-    elif ext in audio_exts:
-        return 'audio'
-    elif ext in image_exts:
-        return 'image'
-    elif ext in pdf_exts:
-        return 'pdf'
+    ext = name.rsplit('.', 1)[-1].lower() if '.' in name else ''
+    for category, exts in EXTENSION_CATEGORIES.items():
+        if ext in exts:
+            return category
+    # Fall back to the MIME type for files without a useful extension
+    for category in ('video', 'audio', 'image'):
+        if mime_type.startswith(category + '/'):
+            return category
     return 'other'
 
+
 def format_bytes(size):
-    """Format bytes to human-readable size."""
-    try:
-        size = int(size)
-    except (ValueError, TypeError):
-        return "0 B"
-    
-    for unit in ['B', 'KB', 'MB', 'GB', 'TB']:
-        if size < 1024.0:
-            return f"{size:.1f} {unit}"
-        size /= 1024.0
-    return f"{size:.1f} PB"
+    size = float(size or 0)
+    if not size:
+        return ''
+    for unit in ('B', 'KB', 'MB', 'GB', 'TB'):
+        if size < 1024:
+            return f'{size:.0f} {unit}' if unit == 'B' else f'{size:.1f} {unit}'
+        size /= 1024
+    return f'{size:.1f} PB'
 
-def sync_users_from_gdrive(root_folder_id):
-    """
-    Fetch user folders and files from Google Drive.
-    Returns: {username: [files]}
-    """
+
+def ensure_link_shared(service, item):
+    """Share by link only if not already shared (saves an API call per file)."""
+    if PUBLIC_PERMISSION_IDS & set(item.get('permissionIds', [])):
+        return
     try:
-        service = get_gdrive_client()
-    except Exception as e:
-        print(f"Error: Failed to initialize Google Drive client: {e}", file=sys.stderr)
-        raise
-    
-    print(f"✓ Looking for users folder in {root_folder_id}", file=sys.stderr)
-    
-    # Find the users folder
-    users_folder_id = find_folder_by_name(service, root_folder_id, 'users')
-    if not users_folder_id:
-        raise ValueError(f"Could not find 'users' folder in parent {root_folder_id}")
-    
-    # List all user folders
-    print(f"✓ Syncing user folders...", file=sys.stderr)
-    user_folders = list_files_in_folder(service, users_folder_id)
-    
-    users_data = {}
-    
-    for user_folder in user_folders:
-        if user_folder['mimeType'] != 'application/vnd.google-apps.folder':
+        service.permissions().create(
+            fileId=item['id'],
+            body={'role': 'reader', 'type': 'anyone'},
+            fields='id',
+            supportsAllDrives=True,
+        ).execute()
+        log(f"    shared by link: {item['name']}")
+    except Exception as e:  # keep going; the file just won't preview
+        log(f"    WARNING: could not share {item['name']}: {e}")
+
+
+def collect_files(service, folder_id, folder_path=''):
+    files = []
+    for item in list_children(service, folder_id):
+        mime = item.get('mimeType', '')
+        if mime == FOLDER_MIME:
+            sub = f"{folder_path}/{item['name']}" if folder_path else item['name']
+            files.extend(collect_files(service, item['id'], sub))
             continue
-        
-        username = user_folder['name'].lower()
-        print(f"✓ Processing user folder: {username}", file=sys.stderr)
-        
-        # Recursively collect files from user folder and subfolders
-        user_files = []
-        
-        def collect_files(folder_id, folder_path=''):
-            """Recursively list files, tracking folder path."""
-            items = list_files_in_folder(service, folder_id)
-            for item in items:
-                if item['mimeType'] == 'application/vnd.google-apps.folder':
-                    subfolder_name = item['name']
-                    sub_path = f"{folder_path}/{subfolder_name}" if folder_path else subfolder_name
-                    print(f"  ✓ Entering subfolder: {sub_path}", file=sys.stderr)
-                    collect_files(item['id'], sub_path)
-                else:
-                    mime_type = item.get('mimeType', '')
-                    # Skip unsupported Google Apps types (sites, maps, etc.)
-                    if mime_type.startswith('application/vnd.google-apps.') and mime_type not in GOOGLE_NATIVE_TYPES:
-                        print(f"  Skipping unsupported type: {item['name']} ({mime_type})", file=sys.stderr)
-                        continue
-                    size = int(item.get('size', 0))
-                    name = item['name']
-                    ext = name.rsplit('.', 1)[-1].lower() if '.' in name else ''
-                    category = get_file_category(ext, mime_type)
-                    
-                    # Make file publicly accessible
-                    try:
-                        service.permissions().create(
-                            fileId=item['id'],
-                            body={'role': 'reader', 'type': 'anyone'},
-                            fields='id'
-                        ).execute()
-                    except Exception as e:
-                        print(f"Note: Could not set permissions for {item['id']}: {e}", file=sys.stderr)
-                    
-                    user_files.append({
-                        'name': name,
-                        'id': item['id'],
-                        'size': format_bytes(size),
-                        'ext': ext,
-                        'category': category,
-                        'folder': folder_path
-                    })
-        
-        collect_files(user_folder['id'])
-        
-        users_data[username] = sorted(user_files, key=lambda f: (f.get('folder', ''), f['name']))
-        print(f"  ✓ Found {len(user_files)} files for {username}", file=sys.stderr)
-    
-    print(f"✓ Sync complete: {len(users_data)} users", file=sys.stderr)
-    return users_data
+        if mime.startswith('application/vnd.google-apps.') and mime not in GOOGLE_NATIVE_TYPES:
+            log(f"    skipping unsupported Google type: {item['name']} ({mime})")
+            continue
+        ensure_link_shared(service, item)
+        files.append({
+            'id': item['id'],
+            'name': item['name'],
+            'size': format_bytes(item.get('size')),
+            'category': get_category(item['name'], mime),
+            'folder': folder_path,
+        })
+    return files
 
-if __name__ == "__main__":
-    root_folder_id = os.environ.get('GDRIVE_ROOT_FOLDER_ID')
-    if not root_folder_id:
-        print("Error: GDRIVE_ROOT_FOLDER_ID environment variable not set", file=sys.stderr)
+
+def sync(root_folder_id):
+    service = get_drive_service()
+    users_folder_id = find_child_folder(service, root_folder_id, 'users')
+    if not users_folder_id:
+        raise ValueError(f"No 'users' folder inside root folder {root_folder_id}")
+
+    data = {}
+    for folder in list_children(service, users_folder_id):
+        if folder['mimeType'] != FOLDER_MIME:
+            continue
+        username = folder['name'].strip().lower()
+        files = collect_files(service, folder['id'])
+        files.sort(key=lambda f: (f['folder'].lower(), f['name'].lower()))
+        data[username] = files
+        log(f"✓ {username}: {len(files)} files")
+    log(f'✓ Sync complete: {len(data)} user folders')
+    return data
+
+
+if __name__ == '__main__':
+    root = os.environ.get('GDRIVE_ROOT_FOLDER_ID')
+    if not root:
+        log('Error: GDRIVE_ROOT_FOLDER_ID environment variable not set')
         sys.exit(1)
-    
     try:
-        users_data = sync_users_from_gdrive(root_folder_id)
-        # Output JSON to stdout
-        print(json.dumps(users_data, indent=2))
+        result = sync(root)
     except Exception as e:
-        print(f"Fatal error: {e}", file=sys.stderr)
+        log(f'Fatal error: {e}')
         sys.exit(1)
+    print(json.dumps(result, indent=2, ensure_ascii=False))

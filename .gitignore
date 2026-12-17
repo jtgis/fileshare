@@ -1,0 +1,4 @@
+data/gdrive_files.json
+__pycache__/
+*.pyc
+credentials.json
